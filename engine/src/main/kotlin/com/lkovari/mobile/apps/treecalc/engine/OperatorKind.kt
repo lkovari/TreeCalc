@@ -29,15 +29,15 @@ enum class OperatorKind(
     LSH("lsh", "lsh", 12, OperatorArity.BINARY),
     NOT("not", "not", 14, OperatorArity.UNARY),
     NEG("−", "neg", 99, OperatorArity.UNARY, Associativity.RIGHT),
-    SQRT("√", "√", 99, OperatorArity.UNARY),
-    REC("1/", "1/", 99, OperatorArity.UNARY),
+    SQRT("√", "√", 100, OperatorArity.UNARY),
+    REC("1/", "1/", 100, OperatorArity.UNARY),
     SIN("sin", "sin", 12, OperatorArity.UNARY),
     COS("cos", "cos", 12, OperatorArity.UNARY),
     TAN("tan", "tan", 12, OperatorArity.UNARY),
     LN("ln", "ln", 12, OperatorArity.UNARY),
     LOG("log", "log", 12, OperatorArity.UNARY),
     EXP("exp", "exp", 12, OperatorArity.UNARY),
-    SQ("²", "²", 99, OperatorArity.UNARY),
-    CUBE("³", "³", 99, OperatorArity.UNARY),
-    FACT("!", "!", 99, OperatorArity.UNARY)
+    SQ("²", "²", 100, OperatorArity.UNARY),
+    CUBE("³", "³", 100, OperatorArity.UNARY),
+    FACT("!", "!", 100, OperatorArity.UNARY)
 }

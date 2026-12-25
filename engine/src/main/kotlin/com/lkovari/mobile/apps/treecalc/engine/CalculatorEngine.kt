@@ -40,12 +40,18 @@ class CalculatorEngine {
         } else {
             emptyList()
         }
+        val infixTokens = if (afterEquals && lastTree != null) {
+            savedInfix
+        } else {
+            emptyList()
+        }
         return EvaluationResult(
             display = liveDisplay,
             expression = expression,
             postfix = formatPostfix(lastPostfix),
             postfixTokens = postfixTokens,
             expressionSpans = expressionSpans,
+            infixTokens = infixTokens,
             tree = lastTree,
             base = base,
             errorKind = errorKind,
@@ -200,7 +206,7 @@ class CalculatorEngine {
         try {
             val postfix = InfixToPostfix.convert(infix)
             val tree = ExpressionTreeBuilder.build(postfix, base)
-            val fraction = tree.exactFraction(base)
+            val fraction = tree.exactFraction(base, angleMode)
             val evaluated = evaluatedValue(tree, fraction)
             lastResult = evaluated.value
             lastFraction = fraction
@@ -525,7 +531,7 @@ class CalculatorEngine {
 
     private fun evaluatedValue(tree: ExpressionNode, fraction: Fraction?): Evaluated {
         return try {
-            val value = tree.evaluate(angleMode)
+            val value = tree.evaluate(angleMode, base)
             if (value.isNaN()) {
                 throw CalculatorException(ErrorKind.DOMAIN)
             }

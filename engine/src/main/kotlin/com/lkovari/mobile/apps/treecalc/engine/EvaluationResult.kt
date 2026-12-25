@@ -11,5 +11,6 @@ data class EvaluationResult(
     val memorySet: Boolean,
     val afterEquals: Boolean,
     val angleMode: AngleMode = AngleMode.DEGREES,
-    val expressionSpans: List<IntRange> = emptyList()
+    val expressionSpans: List<IntRange> = emptyList(),
+    val infixTokens: List<Token> = emptyList()
 )

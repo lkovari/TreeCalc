@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -63,6 +65,7 @@ fun ExpressionTreeView(
     base: NumericBase,
     angleMode: AngleMode = AngleMode.DEGREES,
     highlightedPath: String? = null,
+    revealedPaths: Set<String> = emptySet(),
     modifier: Modifier = Modifier
 ) {
     if (node == null) {
@@ -83,6 +86,7 @@ fun ExpressionTreeView(
                 isLastSibling = true,
                 ancestorContinues = emptyList(),
                 highlightedPath = highlightedPath,
+                revealedPaths = revealedPaths,
                 modifier = modifier
             )
         }
@@ -99,6 +103,7 @@ private fun TreeNodeRow(
     isLastSibling: Boolean,
     ancestorContinues: List<Boolean>,
     highlightedPath: String?,
+    revealedPaths: Set<String>,
     modifier: Modifier = Modifier
 ) {
     var expanded by rememberSaveable(path) { mutableStateOf(true) }
@@ -110,6 +115,19 @@ private fun TreeNodeRow(
     val mustExpand = highlightedPath != null && (
         path == highlightedPath || highlightedPath.startsWith("$path/")
     )
+    val kind = node.operatorKind()
+    val revealed = revealedPaths.contains(path)
+    val value = node.valueText(base, angleMode)
+    val inCircle = revealed && value.length <= 4
+    val beside = if (revealed && !inCircle) value else null
+    val spoken = when {
+        revealed -> value
+        kind != null -> kind.displaySymbol
+        else -> null
+    }
+    val nodeDescription = spoken?.let { label ->
+        stringResource(R.string.cd_tree_node, label)
+    }
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     LaunchedEffect(highlightedPath) {
         if (mustExpand && hasChildren) {
@@ -128,7 +146,12 @@ private fun TreeNodeRow(
             modifier = Modifier
                 .height(IntrinsicSize.Min)
                 .bringIntoViewRequester(bringIntoViewRequester)
-                .semantics(mergeDescendants = true) { selected = inSubtree }
+                .semantics(mergeDescendants = true) {
+                    selected = inSubtree
+                    if (nodeDescription != null) {
+                        contentDescription = nodeDescription
+                    }
+                }
                 .background(
                     color = if (inSubtree) {
                         palette.badgeFill.copy(alpha = 0.45f)
@@ -185,20 +208,25 @@ private fun TreeNodeRow(
                 Spacer(modifier = Modifier.size(ExpandBoxSize))
             }
             Spacer(modifier = Modifier.width(8.dp))
-            val kind = node.operatorKind()
-            OperatorBadge(kind = kind, isRoot = spec.isRoot)
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = node.displayLabel(base, angleMode),
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (kind == null) {
-                    palette.operandLabel
-                } else {
-                    MaterialTheme.colorScheme.onBackground
-                },
-                maxLines = 1,
-                softWrap = false
+            OperatorBadge(
+                kind = kind,
+                isRoot = spec.isRoot,
+                face = if (inCircle) value else null
             )
+            if (beside != null) {
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = beside,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (kind == null) {
+                        palette.operandLabel
+                    } else {
+                        MaterialTheme.colorScheme.onBackground
+                    },
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
         AnimatedVisibility(visible = expanded && hasChildren) {
             Column {
@@ -222,7 +250,8 @@ private fun TreeNodeRow(
                                 depth = depth + 1,
                                 isLastSibling = index == count - 1,
                                 ancestorContinues = childContinues,
-                                highlightedPath = highlightedPath
+                                highlightedPath = highlightedPath,
+                                revealedPaths = revealedPaths
                             )
                         }
                     }
@@ -287,7 +316,7 @@ private fun DrawScope.drawTreeGuides(
 }
 
 @Composable
-private fun OperatorBadge(kind: OperatorKind?, isRoot: Boolean) {
+private fun OperatorBadge(kind: OperatorKind?, isRoot: Boolean, face: String?) {
     val palette = LocalTreeCalcPalette.current
     val fill = if (isRoot) {
         palette.rootBadgeFill
@@ -295,20 +324,37 @@ private fun OperatorBadge(kind: OperatorKind?, isRoot: Boolean) {
         palette.badgeFill
     }
     val iconRes = operatorIconRes(kind)
+    val shapeModifier = if (face == null) {
+        Modifier.size(32.dp)
+    } else {
+        Modifier
+            .height(32.dp)
+            .widthIn(min = 32.dp)
+    }
     Box(
-        modifier = Modifier
-            .size(32.dp)
+        modifier = shapeModifier
             .background(fill, CircleShape)
-            .border(2.5.dp, palette.operandRing, CircleShape),
+            .border(2.5.dp, palette.operandRing, CircleShape)
+            .padding(horizontal = if (face == null) 0.dp else 6.dp),
         contentAlignment = Alignment.Center
     ) {
+        if (face != null) {
+            Text(
+                text = face,
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.badgeGlyph,
+                maxLines = 1,
+                softWrap = false
+            )
+            return@Box
+        }
         if (kind == null) {
             return@Box
         }
         if (iconRes != null) {
             Icon(
                 painter = painterResource(iconRes),
-                contentDescription = kind.displaySymbol,
+                contentDescription = null,
                 tint = palette.badgeGlyph,
                 modifier = Modifier.size(18.dp)
             )

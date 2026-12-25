@@ -248,8 +248,10 @@ class CalculatorEngineBehaviorTest {
     @Test
     fun domainErrorsSurfaceThroughTheEngine() {
         val sqrt = CalculatorEngine()
+        sqrt.press(CalculatorKey.LEFT_PAREN)
         pressAll(sqrt, "1")
         sqrt.press(CalculatorKey.NEGATE)
+        sqrt.press(CalculatorKey.RIGHT_PAREN)
         sqrt.press(CalculatorKey.SQRT)
         sqrt.press(CalculatorKey.EQUALS)
         assertEquals(ErrorKind.DOMAIN, sqrt.snapshot().errorKind)

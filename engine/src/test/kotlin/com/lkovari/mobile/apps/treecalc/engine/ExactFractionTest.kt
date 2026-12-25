@@ -118,7 +118,7 @@ class ExactFractionTest {
     }
 
     @Test
-    fun powerBoundaryStaysExactThenBecomesApproximate() {
+    fun powerBeyondTheOldLimitStaysExact() {
         val exact = evaluate("2^256")
         assertNull(exact.snapshot().errorKind)
         assertEquals(
@@ -135,9 +135,14 @@ class ExactFractionTest {
         )
 
         val beyond = evaluate("2^257")
+        val beyondText = DecimalDisplay.scientificInteger(BigInteger.ONE.shiftLeft(257), 10, false)
         assertNull(beyond.snapshot().errorKind)
-        assertEquals(NumberFormatter.format(Math.pow(2.0, 257.0), NumericBase.DECIMAL), beyond.snapshot().display)
-        assertFalse(beyond.snapshot().display.contains("("))
+        assertEquals(beyondText, beyond.snapshot().display)
+        beyond.press(CalculatorKey.ADD)
+        beyond.press(CalculatorKey.DIGIT_0)
+        beyond.press(CalculatorKey.EQUALS)
+        assertNull(beyond.snapshot().errorKind)
+        assertEquals(beyondText, beyond.snapshot().display)
     }
 
     @Test

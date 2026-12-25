@@ -22,6 +22,7 @@ Phone graphics in this folder (upload to Play Console):
 - `screenshot-calculator.png`
 - `screenshot-hex.png`
 - `screenshot-binary.png`
+- `screenshot-yard.png`
 - `screenshot-tree.png`
 - `screenshot-about.png`
 - `screenshot-help.png`

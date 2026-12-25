@@ -10,8 +10,9 @@ Package: `com.lkovari.mobile.apps.treecalc`
 
 1. **Splash** — short branded screen, then the calculator.
 2. **Calculator** — display, expression line, keypad, base chips (2 / 8 / 10 / 16), and Deg/Rad next to the base.
-3. **Expression tree** — swipe left or right from the calculator. Same swipe from the tree returns to the calculator. After `=`, this screen plays the evaluation back: the full infix line, a Step by step switch, Play / Pause / Next / Stop, postfix chips, an Operations list, and a collapsible tree. The current step is highlighted in all of them (see [Tree screen — playback](#tree-screen--playback)).
-4. **Help** and **About** — overflow menu. Each screen is a list of cards, and one card is open at a time. Help covers bases, repeating decimals such as `0.(3)`, expression-tree playback, and how infix becomes postfix. About says this tree is one possible way a calculator can work on the inside, and keeps the GitHub link, the privacy-policy link, and the author line. English is `values/strings.xml`; Hungarian is `values-hu/strings.xml`.
+3. **Conversion** — swipe right from the calculator. Three rows play the shunting-yard of the expression you just evaluated: incoming, operator stack, output. One step is one algorithm move. Play and Step by step match the tree. Precedence numbers show only while two operators are compared, and on the beat the incoming operator lands. Parentheses never reach the output. The tree does not grow here. Swipe left to return to the calculator.
+4. **Expression tree** — swipe right from the conversion. Swipe left to go back. After `=`, this screen plays the evaluation back: the full infix line, a Step by step switch, Play / Pause / Next / Stop, postfix chips, an Operations list, and a collapsible tree. The current step is highlighted in all of them (see [Tree screen — playback](#tree-screen--playback)).
+5. **Help** and **About** — overflow menu. Each screen is a list of cards, and one card is open at a time. Help covers bases, repeating decimals such as `0.(3)`, the conversion screen, expression-tree playback, and how infix becomes postfix. About says this tree is one possible way a calculator can work on the inside, and keeps the GitHub link, the privacy-policy link, and the author line. English is `values/strings.xml`; Hungarian is `values-hu/strings.xml`.
 
 Theme: Light, Dark, or Auto (light 06:00–18:00). Language follows the device locale (English default, Hungarian in `values-hu`).
 
@@ -98,21 +99,21 @@ Worked postfix:
 
 ### Tree screen — playback
 
-Help card **Expression tree playback** (Hungarian: **Kifejezésfa lejátszás**) is the in-app guide for this screen. After `=`, `ExpressionTreeScreen` shows one expression in four places. The same index drives all four highlights.
+Help card **Expression tree playback** (Hungarian: **Kifejezésfa lejátszás**) is the in-app guide for this screen. After `=`, `ExpressionTreeScreen` shows one expression as a film strip, one operation sentence, the tree, and the stack. The same index drives all of them.
 
 From top to bottom:
 
-1. **Expression line** — the full infix formula in small type (`11` sp). It wraps, including the part the calculator hides in a horizontal scroll. `expressionStepSpans` maps each postfix step to a character range in that string (`expressionSpans` on `EvaluationResult`). A number step highlights that number. An operator step highlights the subexpression, including parentheses that wrap it. For `9 + 7 × 6`, the `×` step highlights `7 × 6` and the `+` step highlights the whole formula.
+1. **Expression line** — the full infix formula in small type (`11` sp). It wraps, including the part the calculator hides in a horizontal scroll. `expressionStepSpans` maps each postfix step to a character range in that string (`expressionSpans` on `EvaluationResult`). A number step highlights that number. An operator step replaces that range with the short result for as long as the step is current. For `9 + 7 × 6`, the `×` step reads `9 + 42` and the `+` step reads `51`.
 2. **Step by step** — the switch under the line. It only chooses how Play advances. Turning it on during a walk pauses at the current step. Turning it off does not start playback.
-3. **Postfix notation** — one chip per token (`postfixTokens`), in a horizontally scrolling row.
-4. **Operations** — one sentence per step (`evaluationSteps`). The current row is highlighted. Tap a row to select that step. The list scrolls; the stack itself is not drawn.
-5. **Expression tree** — nested nodes. The selected node and its descendants get a highlight wash. Tap `+` / `−` on a row to expand or collapse. A selection opens collapsed ancestors and scrolls the node into view.
+3. **Postfix notation** — one chip per token (`postfixTokens`), in a horizontally scrolling row. The current chip is larger and ringed. Chips already played stay calm. Chips still ahead are faint while animation is on.
+4. **Current operation** — one sentence for the selected step (`evaluationSteps`). **Operations** opens the full list, which starts closed. Tap a row to select that step.
+5. **Expression tree and stack** — the tree keeps the remaining height, with a narrow stack column beside it. Plates are the short values still waiting (`EvaluationStep.plates`); the last plate is drawn on top. A node shows only its sign until its own step. A result of up to four characters is written into the circle; a longer result is written beside it. The selected node and its descendants get a highlight wash. Tap `+` / `−` on a row to expand or collapse. A selection opens collapsed ancestors and scrolls the node into view.
 
 **Step by step off.** Play starts at the first token, or continues from the token already selected. The step is shown at once. Every 700 ms the highlight moves to the next token, and the button reads Pause. Pause holds the current step. Play then keeps that step for 700 ms and moves on. After the last token the walk stops. The next Play starts again at the first token.
 
 **Step by step on.** Play shows the first step and the button becomes Next. Each Next moves one step and stops. On the last step Next stays there and does not wrap. Stop is shown only while a step is selected. Stop clears every highlight and the button returns to Play.
 
-If the system animator duration scale is 0, the switch is forced on and disabled, so playback stays one step at a time.
+If the system animator duration scale is 0, the switch is forced on and disabled, so playback stays one step at a time. Chip scale and plate motion are skipped, and chips still ahead stay calm. The revealed value still changes with the step.
 
 Tap a postfix chip or an operation row to jump there and stop a running walk. Tap the same chip again to clear the selection. A new `=` resets the walk.
 
@@ -125,12 +126,12 @@ For `9 + 7 × 6` (tree: `+` with left `9` and right `7 × 6`):
 | 0 | `9` | `root/0` | left leaf | `9` |
 | 1 | `7` | `root/1/0` | left child of `×` | `7` |
 | 2 | `6` | `root/1/1` | right child of `×` | `6` |
-| 3 | `×` | `root/1` | multiplication | `7 × 6` |
-| 4 | `+` | `root` | root addition | `9 + 7 × 6` |
+| 3 | `×` | `root/1` | multiplication | `9 + 42` |
+| 4 | `+` | `root` | root addition | `51` |
 
-While a step is selected, the chip uses `badgeFill` and `operandRing`. The expression slice uses `badgeFill` as its background. The selected tree node and its descendants use `badgeFill` at reduced alpha. Selecting `×` highlights `×`, `7`, and `6` in the tree; selecting `+` highlights the whole tree.
+While a step is selected, the current chip uses `badgeFill` and `operandRing`. The expression slice uses `badgeFill` as its background. The selected tree node and its descendants use `badgeFill` at reduced alpha. Selecting `×` reveals `9`, `7`, `6`, and `42`, and the stack plates are `9` then `42` on top. Selecting `+` reveals `51` as the only plate.
 
-Empty tree (nothing evaluated yet) shows `—` for postfix and for Operations, plus the empty-tree hint.
+Empty tree (nothing evaluated yet) shows `—` for postfix, for the current-operation line, and for the stack, plus the empty-tree hint.
 
 ### About
 
@@ -259,7 +260,7 @@ The launcher icon is a pale blue field with branches running downward. The root 
 
 ## Tests
 
-**191** `@Test` methods. JUnit 4. `ThemeModeTest` and `ThemeResolverTest` share `ThemeResolverTest.kt`. Counts below are current as of this writing.
+**215** `@Test` methods. JUnit 4. `ThemeModeTest` and `ThemeResolverTest` share `ThemeResolverTest.kt`. Counts below are current as of this writing.
 
 ### Categories and files
 
@@ -270,26 +271,28 @@ The launcher icon is a pale blue field with branches running downward. The root 
 | **Engine — postfix playback** | 6 | `PostfixPlaybackTest.kt` |
 | **Engine — expression spans** | 5 | `ExpressionSpansTest.kt` |
 | **Engine — evaluation trace** | 3 | `EvaluationTraceTest.kt` |
-| **Engine — infix → postfix** | 10 | `InfixToPostfixTest.kt` |
+| **Engine — playback frame** | 7 | `PlaybackFrameTest.kt` |
+| **Engine — infix → postfix** | 21 | `InfixToPostfixTest.kt` (10), `YardStepsTest.kt` (11) |
 | **Engine — expression tree** | 10 | `ExpressionTreeBuilderTest.kt` |
 | **Engine — post-order paths** | 3 | `ExpressionNodePostOrderTest.kt` |
 | **Engine — operations** | 10 | `OperationsTest.kt` |
 | **Engine — number format / parse** | 10 | `NumberFormatterTest.kt` |
 | **Engine — numeric bases** | 6 | `NumericBaseTest.kt` |
+| **App — stations** | 1 | `ui/CalcStationTest.kt` |
 | **App — ViewModel** | 5 | `app/src/test/java/com/lkovari/mobile/apps/treecalc/viewmodel/CalculatorViewModelTest.kt` |
 | **App — theme** | 5 | `settings/ThemeResolverTest.kt` (`ThemeModeTest` + `ThemeResolverTest`) |
 | **App — tree UI helpers** | 12 | `ui/theme/TreeNodeCirclePaletteTest.kt` (6), `ui/components/TreeGuidesTest.kt` (6) |
-| **Instrumented — Compose screens** | 15 | `app/src/androidTest/java/com/lkovari/mobile/apps/treecalc/ui/screens/CalculatorScreensTest.kt` |
+| **Instrumented — Compose screens** | 20 | `CalculatorScreensTest.kt` (15), `YardScreenTest.kt` (5) |
 | **Instrumented — app identity** | 1 | `AppIdentityTest.kt` |
 
 | Totals | Tests |
 | --- | ---: |
-| Engine JVM (`:engine`) | 153 |
-| App JVM (`:app` `src/test`) | 22 |
-| App instrumented (`src/androidTest`, device/emulator) | 16 |
-| **All** | **191** |
+| Engine JVM (`:engine`) | 171 |
+| App JVM (`:app` `src/test`) | 23 |
+| App instrumented (`src/androidTest`, device/emulator) | 21 |
+| **All** | **215** |
 
-Engine evaluation covers mixed precedence, parentheses, bases, memory, unary/binary keys, and error kinds. Math-fixes cover unary minus vs power, trig in degrees, decimal formatting, and 0÷0. Instrumented tests compose the calculator / tree / help screens and check the application id.
+Engine evaluation covers mixed precedence, parentheses, bases, memory, unary/binary keys, and error kinds. Math-fixes cover unary minus vs power, trig in degrees, decimal formatting, and 0÷0. Instrumented tests compose the calculator, conversion, tree, and help screens and check the application id.
 
 ### How to run
 
@@ -323,6 +326,7 @@ From the repo root. `./gradlew test` runs **JVM unit tests only** (`:engine` + `
 ./gradlew :engine:test --tests "*.PostfixPlaybackTest"
 ./gradlew :engine:test --tests "*.ExpressionSpansTest"
 ./gradlew :engine:test --tests "*.EvaluationTraceTest"
+./gradlew :engine:test --tests "*.PlaybackFrameTest"
 ./gradlew :app:testDebugUnitTest --tests "*.CalculatorViewModelTest"
 ./gradlew :app:testDebugUnitTest --tests "*.ThemeResolverTest"
 ./gradlew :app:testDebugUnitTest --tests "*.ThemeModeTest"

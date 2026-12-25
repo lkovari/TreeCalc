@@ -86,8 +86,10 @@ fun HelpScreen(onBack: () -> Unit) {
                 R.string.help_equals_title to R.string.help_equals_body,
                 R.string.help_angle_title to R.string.help_angle_body,
                 R.string.help_repeating_title to R.string.help_repeating_body,
+                R.string.help_conversion_title to R.string.help_conversion_body,
                 R.string.help_playback_title to R.string.help_playback_body,
-                R.string.help_infix_title to R.string.help_infix_body
+                R.string.help_infix_title to R.string.help_infix_body,
+                R.string.help_yard_title to R.string.help_yard_body
             )
             var open by rememberSaveable { mutableIntStateOf(0) }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

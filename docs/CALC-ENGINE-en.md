@@ -204,6 +204,8 @@ Press `=` afterwards. The exact decimal result is the repeating value `34.89(320
 
 Parentheses never appear in the output. Numbers go straight to the output. Operators wait on the stack until their operands are complete.
 
+`InfixToPostfix.steps(infix)` is the same walk, one beat per algorithm move: a number to the output, a precedence comparison, a push, a pop, a parenthesis wall, or one operator drained at the end. `convert` returns the tokens that walk writes. The conversion screen plays these beats. The comparison and the push that follows it are separate beats, and the precedence numbers are shown only on those beats.
+
 ### Algorithm
 
 For each infix token, left to right:
@@ -223,6 +225,7 @@ Let `incoming` be the new operator and `stackTop` the operator on top of the sta
 | --- | --- |
 | Left (almost all operators) | `stackTop.precedence >= incoming.precedence` |
 | Right (`^` and `neg`) | `stackTop.precedence > incoming.precedence` |
+| Postfix unary on another postfix unary | the waiting operator is written out even when its precedence is lower |
 
 A left parenthesis on the stack is never popped by `shouldPop`; it only comes off for `)` or as a final imbalance error.
 
@@ -236,9 +239,9 @@ Higher number binds tighter. These are the values in `OperatorKind`.
 
 | Precedence | Operators | Arity | Associativity |
 | ---: | --- | --- | --- |
+| 100 | `√` `1/` `²` `³` `!` | unary | left |
 | 99 | `^` | binary | right |
 | 99 | `neg` | unary | right |
-| 99 | `√` `1/` `²` `³` `!` | unary | left |
 | 14 | `not` | unary | left |
 | 12 | `×` `÷` `mod` `lsh` | binary | left |
 | 12 | `sin` `cos` `tan` `ln` `log` `exp` | unary | left |
@@ -249,7 +252,9 @@ Higher number binds tighter. These are the values in `OperatorKind`.
 
 So `1 or 2 and 3` is `1, 2, 3, and, or` and evaluates as `1 or (2 and 3)`.
 
-`√` `1/` `²` `³` `!` share precedence 99 with `^`. Because they are left-associative and sit after the operand, `9 √` is simply `9, √`. Chained `5 ² 1/` pops the earlier unary before pushing the next: postfix `5, ², 1/`.
+`√` `1/` `²` `³` `!` have precedence 100, so they bind tighter than `^` and `neg`. `2^3!` is postfix `2, 3, !, ^` = `2^(3!) = 64`. `-5²` is postfix `5, ², −` = `-(5²) = −25`. They associate left with each other: `5 ² 1/` is postfix `5, ², 1/`.
+
+When a postfix unary is already on the stack (`not`, `√`, `1/`, `sin`, `cos`, `tan`, `ln`, `log`, `exp`, `²`, `³`, `!`), a new postfix unary writes it out even if the waiting precedence is lower. `90 sin ²` is postfix `90, sin, ²` = `(sin 90)²`.
 
 `sin` `cos` `tan` `ln` `log` `exp` share precedence 12 with `×`, so they wrap a preceding multiply or divide: `π ÷ 2 sin` is postfix `π, 2, ÷, sin` = `sin(π/2)`. Use parentheses for `2 × (3 sin)`.
 
@@ -400,7 +405,7 @@ Tree: `^` at the root, left child `2`, right child `(3 ^ 2)`.
 | `+` `−` `×` | usual arithmetic | |
 | `÷` | `left / right` | `right == 0` and `left == 0` → `UNDEFINED`; other `right == 0` → `DIVISION_BY_ZERO` |
 | `mod` | `left % right` (IEEE remainder) | `right == 0` → `DIVISION_BY_ZERO` |
-| `^` | `Math.pow(left, right)` | NaN or ∞ → `DOMAIN` (e.g. `(-1)^0.5`) |
+| `^` | `Math.pow(left, right)` | NaN, ∞, `0^0`, or underflow to zero → `DOMAIN` (e.g. `(-1)^0.5`) |
 | `and` `or` `xor` | 32-bit bitwise | both operands must be whole and in `[Int.MIN_VALUE, Int.MAX_VALUE]` |
 | `lsh` | `left << right` as 32-bit ints | `right` must be in `0…31`; else `DOMAIN` |
 
@@ -414,10 +419,10 @@ Using a unary kind in `executeBinary` (or the reverse) → `MALFORMED_EXPRESSION
 | `not` | 32-bit bitwise complement (`0` → `-1`) | whole 32-bit integer required |
 | `√` | `sqrt` | `x < 0` → `DOMAIN` |
 | `1/` | `1 / x` | `x == 0` → `DIVISION_BY_ZERO` |
-| `sin` `cos` `tan` | degrees by default; radians when `angleMode` is `RADIANS` (`executeUnary(..., angleMode)`) | `tan` NaN/∞ → `DOMAIN` |
+| `sin` `cos` `tan` | degrees by default; radians when `angleMode` is `RADIANS`. Whole degrees reduce mod 360, and the 0/30/45/60/90 family is exact. In radians, a rational multiple of `π` that lands on a whole degree uses the same table | `tan(90° + 180k)` → `DOMAIN` |
 | `ln` | natural log | `x ≤ 0` → `DOMAIN` |
 | `log` | log₁₀ | `x ≤ 0` → `DOMAIN` |
-| `exp` | `e^x` | overflow → `DOMAIN` |
+| `exp` | `e^x` | overflow or underflow to zero → `DOMAIN` |
 | `²` `³` | `x*x`, `x*x*x` | |
 | `!` | factorial | see below |
 
@@ -429,7 +434,7 @@ Factorial:
 
 ### Whole-number test
 
-`NumberFormatter.isWhole`: `|x − rint(x)| < 1e-9`. Bitwise conversion then uses `Math.rint` and `toInt()`. Out of 32-bit range → `DOMAIN`. Non-whole → `BITWISE_NON_INTEGER`.
+Factorial and bitwise operations accept only an exact integer `Double`: `x == rint(x)`. Out of 32-bit range → `DOMAIN`. A non-integer is `BITWISE_NON_INTEGER`, or `INVALID_FACTORIAL` for factorial. Display rounding still uses `NumberFormatter.isWhole`, `|x − rint(x)| < 1e-9`.
 
 ## Memory (`MC`, `MR`, `M+`, `M−`)
 
@@ -550,7 +555,7 @@ Format:
 - NaN or infinity → `DOMAIN`.
 - Decimal whole numbers (within `Long` range) as integers without a decimal point.
 - Other decimal values that are exact fractions use parentheses for the repeating block (`0.(3)`, `0.1(6)`, `1.(3)`). A repeating block longer than 12 digits falls back to a 12-digit rounding.
-- Whole values in any base use that radix. Non-whole approximate values use up to 12 fractional digits. Very large magnitudes use scientific notation.
+- Whole values in any base use that radix, including magnitudes at or above `10^15` when they fit in a `Long`. Non-whole approximate values use up to 12 fractional digits. In decimal, very large or very small magnitudes use an `e` exponent. In every other base the exponent marker is `p`, so hexadecimal `1.8p3` means `1.8 × 16³` and the digits `A`–`F` are not an exponent.
 - `-0` becomes `0`.
 
 ## Errors
@@ -605,7 +610,7 @@ Play Store listing copy (English and Hungarian) is separate: [`docs/play-listing
 | `AngleMode` | `DEGREES` (default) or `RADIANS`. |
 | `Token` | Infix/postfix token. |
 | `OperatorKind` | Symbol, tree label, precedence, arity, associativity. |
-| `InfixToPostfix` | Shunting-yard. |
+| `InfixToPostfix` | Shunting-yard. `convert` returns postfix; `steps` returns one beat per algorithm move. |
 | `ExpressionTreeBuilder` | Postfix → tree via the evaluation stack. |
 | `ExpressionNode` | `ValueNode`, `UnaryNode`, `BinaryNode`; `evaluate(angleMode)` and `displayLabel(base, angleMode)`. |
 | `Operations` | Numeric and bitwise implementation (`executeUnary` takes `angleMode`). |

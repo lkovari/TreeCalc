@@ -154,7 +154,7 @@ class ExpressionTreeScreenTest {
                 )
             }
         }
-        composeRule.onAllNodesWithText("—").assertCountEquals(2)
+        composeRule.onAllNodesWithText("—").assertCountEquals(3)
         composeRule.onAllNodesWithText("—")[0].assertIsDisplayed()
         composeRule.onNodeWithText(
             "Evaluate an expression with = to see postfix notation and the expression tree."
@@ -174,9 +174,12 @@ class ExpressionTreeScreenTest {
         composeRule.onNodeWithContentDescription("Postfix step: 6").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Postfix step: ×").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Postfix step: +").assertIsDisplayed()
-        composeRule.onNodeWithText("+ = 51").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("× = 42").performScrollTo().assertIsDisplayed()
-        composeRule.onAllNodesWithText("9").assertCountEquals(2)
+        composeRule.onNodeWithText("+ = 51").assertDoesNotExist()
+        composeRule.onNodeWithText("× = 42").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Tree node: +").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Tree node: ×").assertIsDisplayed()
+        composeRule.onNodeWithText("Stack").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Operation: push 9").assertDoesNotExist()
     }
 
     @Test
@@ -186,12 +189,12 @@ class ExpressionTreeScreenTest {
                 ExpressionTreeScreen(state = sampleEvaluatedState())
             }
         }
-        composeRule.onAllNodesWithText("9").assertCountEquals(2)
+        composeRule.onNodeWithContentDescription("Tree node: ×").assertIsDisplayed()
         composeRule.onAllNodesWithContentDescription("Collapse")[0].performClick()
-        composeRule.onAllNodesWithText("9").assertCountEquals(1)
-        composeRule.onNodeWithText("+ = 51").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Tree node: ×").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Tree node: +").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Expand").performClick()
-        composeRule.onAllNodesWithText("9").assertCountEquals(2)
+        composeRule.onNodeWithContentDescription("Tree node: ×").assertIsDisplayed()
     }
 
     @Test
@@ -202,11 +205,12 @@ class ExpressionTreeScreenTest {
             }
         }
         composeRule.onNodeWithContentDescription("Postfix step: ×").performClick()
-        composeRule.onNodeWithText("× = 42").assertIsSelected()
-        composeRule.onNodeWithText("+ = 51").assertIsNotSelected()
+        composeRule.onNodeWithContentDescription("Tree node: 42").assertIsSelected()
+        composeRule.onNodeWithContentDescription("Tree node: +").assertIsNotSelected()
         composeRule.onNodeWithContentDescription("Postfix step: ×").assertIsSelected()
         composeRule.onNodeWithContentDescription("Postfix step: ×").performClick()
-        composeRule.onNodeWithText("× = 42").assertIsNotSelected()
+        composeRule.onNodeWithContentDescription("Tree node: 42").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Tree node: ×").assertIsNotSelected()
     }
 
     @Test
@@ -241,12 +245,14 @@ class ExpressionTreeScreenTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Operation: 7 × 6, result × = 42").assertIsSelected()
         composeRule.onNodeWithContentDescription("Postfix step: ×").assertIsSelected()
-        composeRule.onNodeWithText("× = 42").assertIsSelected()
-        composeRule.onNodeWithText("Stack").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Stack top: 42").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Tree node: 42").assertIsSelected()
+        composeRule.onNodeWithContentDescription("Tree node: 51").assertDoesNotExist()
+        composeRule.onNodeWithText("Stack").assertIsDisplayed()
         composeRule.onNodeWithText("Stop").performClick()
         composeRule.onNodeWithText("Play").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Postfix step: ×").assertIsNotSelected()
-        composeRule.onNodeWithText("× = 42").assertIsNotSelected()
+        composeRule.onNodeWithContentDescription("Tree node: 42").assertDoesNotExist()
     }
 
     @Test
@@ -291,10 +297,11 @@ class ExpressionTreeScreenTest {
             }
         }
         composeRule.onNodeWithContentDescription("Postfix step: ×").performClick()
-        composeRule.onNodeWithContentDescription("Expression highlight: 7 × 6").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Postfix step: +").performClick()
-        composeRule.onNodeWithContentDescription("Expression highlight: 9 + 7 × 6").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Expression highlight: 42").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Expression highlight: 7 × 6").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Postfix step: +").performClick()
+        composeRule.onNodeWithContentDescription("Expression highlight: 51").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Expression highlight: 9 + 7 × 6").assertDoesNotExist()
     }
 
     @Test
@@ -386,12 +393,16 @@ class AboutAndHelpScreenTest {
         }
         composeRule.onNodeWithText("Help").assertIsDisplayed()
         composeRule.onNodeWithText("Switching screens").assertIsDisplayed()
+        composeRule.onNodeWithText("Swipe right for the next station", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("either direction").assertDoesNotExist()
+        composeRule.onNodeWithText("Conversion").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Numerical systems").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Converting numerical systems").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Equals and the tree").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Repeating decimals").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Expression tree playback").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Infix to Postfix").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Shunting-yard").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("TreeCalc v${BuildConfig.VERSION_NAME}").performScrollTo().assertIsDisplayed()
     }
 }

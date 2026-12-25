@@ -1,5 +1,14 @@
 package com.lkovari.mobile.apps.treecalc.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,7 +55,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -67,9 +79,13 @@ import com.lkovari.mobile.apps.treecalc.R
 import android.provider.Settings
 import com.lkovari.mobile.apps.treecalc.engine.EvaluationResult
 import com.lkovari.mobile.apps.treecalc.engine.EvaluationStep
+import com.lkovari.mobile.apps.treecalc.engine.PlaybackFrame
 import com.lkovari.mobile.apps.treecalc.engine.PostfixPlayback
 import com.lkovari.mobile.apps.treecalc.engine.StackAction
+import com.lkovari.mobile.apps.treecalc.engine.TokenPhase
 import com.lkovari.mobile.apps.treecalc.engine.evaluationSteps
+import com.lkovari.mobile.apps.treecalc.engine.playbackFrame
+import com.lkovari.mobile.apps.treecalc.engine.tokenPhase
 import com.lkovari.mobile.apps.treecalc.ui.AdaptiveMetrics
 import com.lkovari.mobile.apps.treecalc.ui.components.ExpressionTreeView
 import com.lkovari.mobile.apps.treecalc.ui.components.GlossKey
@@ -129,6 +145,15 @@ fun ExpressionTreeScreen(
             tree.pathForPostOrderIndex(index)
         }
     }
+    val frame = remember(state.tree, selectedStepIndex, state.base, state.angleMode) {
+        val tree = state.tree
+        if (tree == null) {
+            PlaybackFrame(emptySet(), emptyList(), null)
+        } else {
+            tree.playbackFrame(selectedStepIndex, state.base, state.angleMode)
+        }
+    }
+    var traceOpen by rememberSaveable { mutableStateOf(false) }
     val onLastStep = stepped &&
         selectedStepIndex != null &&
         selectedStepIndex == tokenCount - 1
@@ -156,12 +181,12 @@ fun ExpressionTreeScreen(
                 val highlight = selectedStepIndex?.let { index ->
                     state.expressionSpans.getOrNull(index)
                 }
-                val highlightedText = highlight?.let { range ->
-                    if (range.first >= 0 && range.last < expression.length && range.first <= range.last) {
-                        expression.substring(range.first, range.last + 1)
-                    } else {
-                        null
-                    }
+                val replacement = frame.infixReplacement
+                val highlightedText = when {
+                    highlight == null -> null
+                    highlight.first < 0 || highlight.last >= expression.length || highlight.first > highlight.last -> null
+                    replacement != null -> replacement
+                    else -> expression.substring(highlight.first, highlight.last + 1)
                 }
                 val highlightDescription = highlightedText?.let { slice ->
                     stringResource(R.string.cd_expression_highlight, slice)
@@ -318,6 +343,7 @@ fun ExpressionTreeScreen(
                         PostfixTokenRow(
                             tokens = tokens,
                             selectedIndex = selectedStepIndex,
+                            motion = !animationsDisabled,
                             onSelect = { index ->
                                 applyPlayback(PostfixPlayback(selectedStepIndex, playbackRunning).select(index))
                             },
@@ -327,83 +353,150 @@ fun ExpressionTreeScreen(
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = stringResource(R.string.trace_label),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 108.dp),
-                shape = RoundedCornerShape(10.dp),
-                color = palette.displaySurface,
-                shadowElevation = metrics.keyElevation,
-                tonalElevation = 0.dp
-            ) {
-                if (steps.isEmpty()) {
-                    Text(
-                        text = "—",
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                } else {
-                    OperationTrace(
-                        steps = steps,
-                        selectedIndex = selectedStepIndex,
-                        onSelect = { index ->
-                            applyPlayback(
-                                PostfixPlayback(selectedStepIndex, playbackRunning).select(index)
-                            )
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                    )
-                }
+            val captionStep = selectedStepIndex?.let { index -> steps.getOrNull(index) }
+            if (captionStep == null) {
+                Text(
+                    text = "—",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            } else {
+                val sentence = captionStep.action.sentence()
+                val captionDescription = stringResource(R.string.cd_trace_step, sentence)
+                Text(
+                    text = sentence,
+                    modifier = Modifier.semantics {
+                        contentDescription = captionDescription
+                        selected = true
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = stringResource(R.string.tree_label),
+                text = stringResource(R.string.trace_label),
+                modifier = Modifier.clickable { traceOpen = !traceOpen },
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(4.dp))
-            Surface(
+            if (traceOpen) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 108.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = palette.displaySurface,
+                    shadowElevation = metrics.keyElevation,
+                    tonalElevation = 0.dp
+                ) {
+                    if (steps.isEmpty()) {
+                        Text(
+                            text = "—",
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    } else {
+                        OperationTrace(
+                            steps = steps,
+                            selectedIndex = selectedStepIndex,
+                            onSelect = { index ->
+                                applyPlayback(
+                                    PostfixPlayback(selectedStepIndex, playbackRunning).select(index)
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
-                color = palette.displaySurface,
-                shadowElevation = metrics.keyElevation,
-                tonalElevation = 0.dp
+                    .fillMaxWidth()
             ) {
-                if (state.tree == null) {
-                    ExpressionTreeView(node = null, base = state.base, angleMode = state.angleMode)
-                } else {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        key(state.postfix) {
-                            ExpressionTreeView(
-                                node = state.tree,
-                                base = state.base,
-                                angleMode = state.angleMode,
-                                highlightedPath = highlightedPath,
-                                modifier = Modifier
-                                    .padding(12.dp)
-                                    .horizontalScroll(treeHorizontalScroll)
-                                    .verticalScroll(treeVerticalScroll)
-                                    .wrapContentWidth(
-                                        align = Alignment.Start,
-                                        unbounded = true
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    Text(
+                        text = stringResource(R.string.tree_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = palette.displaySurface,
+                        shadowElevation = metrics.keyElevation,
+                        tonalElevation = 0.dp
+                    ) {
+                        if (state.tree == null) {
+                            ExpressionTreeView(node = null, base = state.base, angleMode = state.angleMode)
+                        } else {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                key(state.postfix) {
+                                    ExpressionTreeView(
+                                        node = state.tree,
+                                        base = state.base,
+                                        angleMode = state.angleMode,
+                                        highlightedPath = highlightedPath,
+                                        revealedPaths = frame.revealedPaths,
+                                        modifier = Modifier
+                                            .padding(12.dp)
+                                            .horizontalScroll(treeHorizontalScroll)
+                                            .verticalScroll(treeVerticalScroll)
+                                            .wrapContentWidth(
+                                                align = Alignment.Start,
+                                                unbounded = true
+                                            )
+                                            .wrapContentHeight(
+                                                align = Alignment.Top,
+                                                unbounded = true
+                                            )
                                     )
-                                    .wrapContentHeight(
-                                        align = Alignment.Top,
-                                        unbounded = true
-                                    )
-                            )
+                                }
+                            }
                         }
+                    }
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(
+                    modifier = Modifier
+                        .width(112.dp)
+                        .fillMaxHeight()
+                ) {
+                    Text(
+                        text = stringResource(R.string.stack_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = palette.displaySurface,
+                        shadowElevation = metrics.keyElevation,
+                        tonalElevation = 0.dp
+                    ) {
+                        StackColumn(
+                            plates = frame.plates,
+                            motion = !animationsDisabled,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(8.dp)
+                        )
                     }
                 }
             }
@@ -530,6 +623,7 @@ private fun wrappedOperand(label: String): String {
 private fun PostfixTokenRow(
     tokens: List<String>,
     selectedIndex: Int?,
+    motion: Boolean,
     onSelect: (Int) -> Unit,
     metrics: AdaptiveMetrics
 ) {
@@ -550,26 +644,37 @@ private fun PostfixTokenRow(
                 contentPadding = PaddingValues(0.dp)
             ) {
                 itemsIndexed(tokens) { index, token ->
-                    val selected = index == selectedIndex
+                    val phase = tokenPhase(index, selectedIndex)
+                    val current = phase == TokenPhase.CURRENT
+                    val scale by animateFloatAsState(
+                        targetValue = if (motion && current) 1.08f else 1f,
+                        animationSpec = if (motion) tween(durationMillis = 180) else snap(),
+                        label = "chipScale"
+                    )
                     val description = stringResource(R.string.cd_postfix_step, token)
                     Surface(
                         modifier = Modifier
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                            .alpha(if (motion && phase == TokenPhase.AHEAD) 0.4f else 1f)
                             .height(metrics.chipHeight)
                             .widthIn(max = maxChipWidth)
                             .clickable { onSelect(index) }
                             .semantics {
                                 contentDescription = description
-                                this.selected = selected
+                                this.selected = current
                             },
                         shape = RoundedCornerShape(percent = 50),
-                        color = if (selected) {
+                        color = if (current) {
                             palette.badgeFill
                         } else {
                             palette.chipIdle
                         },
                         border = BorderStroke(
-                            width = 1.dp,
-                            color = if (selected) {
+                            width = if (current) 2.dp else 1.dp,
+                            color = if (current) {
                                 palette.operandRing
                             } else {
                                 palette.chipIdleBorder
@@ -609,6 +714,87 @@ private fun rememberAnimationsDisabled(): Boolean {
             1f
         )
         scale == 0f
+    }
+}
+
+@Composable
+private fun StackColumn(
+    plates: List<String>,
+    motion: Boolean,
+    modifier: Modifier = Modifier
+) {
+    if (plates.isEmpty()) {
+        Text(
+            text = "—",
+            modifier = modifier,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        return
+    }
+    if (!motion) {
+        StackPlates(plates = plates, modifier = modifier)
+        return
+    }
+    AnimatedContent(
+        targetState = plates,
+        modifier = modifier,
+        transitionSpec = {
+            (slideInVertically { height -> -height } + fadeIn()) togetherWith
+                (slideOutVertically { height -> -height } + fadeOut())
+        },
+        label = "stackPlates"
+    ) { shown ->
+        StackPlates(plates = shown, modifier = Modifier.fillMaxSize())
+    }
+}
+
+@Composable
+private fun StackPlates(
+    plates: List<String>,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalTreeCalcPalette.current
+    Column(
+        modifier = modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        val topIndex = plates.lastIndex
+        for (index in plates.indices.reversed()) {
+            val value = plates[index]
+            val top = index == topIndex
+            val label = if (top) {
+                stringResource(R.string.stack_top_value, value)
+            } else {
+                value
+            }
+            val description = if (top) {
+                stringResource(R.string.cd_stack_top, value)
+            } else {
+                stringResource(R.string.cd_stack_value, value)
+            }
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = description },
+                shape = RoundedCornerShape(8.dp),
+                color = if (top) palette.badgeFill else palette.chipIdle,
+                border = BorderStroke(
+                    width = if (top) 2.dp else 1.dp,
+                    color = if (top) palette.operandRing else palette.chipIdleBorder
+                ),
+                shadowElevation = 0.dp,
+                tonalElevation = 0.dp
+            ) {
+                Text(
+                    text = label,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 2
+                )
+            }
+        }
     }
 }
 

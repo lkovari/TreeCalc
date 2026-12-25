@@ -32,6 +32,9 @@ data class Fraction(val num: BigInteger, val den: BigInteger) {
 
     fun raisedTo(exponent: Int): Fraction? {
         if (exponent == 0) {
+            if (num == BigInteger.ZERO) {
+                return null
+            }
             return reduced(BigInteger.ONE, BigInteger.ONE)
         }
         if (exponent < 0) {
@@ -74,7 +77,7 @@ data class Fraction(val num: BigInteger, val den: BigInteger) {
     }
 
     companion object {
-        const val MAX_EXPONENT = 256
+        const val MAX_EXPONENT = 8192
         const val MAX_BITS = 4096
 
         fun reduced(num: BigInteger, den: BigInteger): Fraction? {

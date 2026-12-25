@@ -24,7 +24,7 @@ object DecimalDisplay {
             }
             q = q.divide(shared)
             pre += 1
-            if (pre > 128) {
+            if (pre > 4096) {
                 return DecimalKind.Repeating(pre, null)
             }
         }

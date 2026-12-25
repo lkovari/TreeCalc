@@ -41,8 +41,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -55,6 +58,7 @@ import com.lkovari.mobile.apps.treecalc.ui.screens.AboutScreen
 import com.lkovari.mobile.apps.treecalc.ui.screens.CalculatorScreen
 import com.lkovari.mobile.apps.treecalc.ui.screens.ExpressionTreeScreen
 import com.lkovari.mobile.apps.treecalc.ui.screens.HelpScreen
+import com.lkovari.mobile.apps.treecalc.ui.screens.YardScreen
 import com.lkovari.mobile.apps.treecalc.ui.theme.LocalTreeCalcPalette
 import com.lkovari.mobile.apps.treecalc.ui.theme.pastelScreenBrush
 import com.lkovari.mobile.apps.treecalc.viewmodel.CalculatorViewModel
@@ -83,18 +87,41 @@ fun TreeCalcApp(
         OverlayScreen.ABOUT -> AboutScreen(onBack = { overlay = OverlayScreen.NONE })
         OverlayScreen.HELP -> HelpScreen(onBack = { overlay = OverlayScreen.NONE })
         OverlayScreen.NONE -> {
-            val startPage = (Int.MAX_VALUE / 2).let { middle -> middle - (middle % 2) }
-            val pagerState = rememberPagerState(initialPage = startPage, pageCount = { Int.MAX_VALUE })
-            val onCalculator = pagerState.currentPage % 2 == 0
+            val pagerState = rememberPagerState(initialPage = pagerStartPage(), pageCount = { Int.MAX_VALUE })
+            val station = calcStation(pagerState.currentPage)
             Scaffold(
                 topBar = {
                     TopAppBar(
+                        expandedHeight = if (station == CalcStation.YARD) 80.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
                         title = {
-                            FittingTitle(
-                                text = stringResource(R.string.screen_calculator),
-                                color = palette.titleAccent,
-                                maxSize = metrics.titleSize
-                            )
+                            val title = stringResource(R.string.screen_calculator)
+                            val mark = when (station) {
+                                CalcStation.CALCULATOR -> stringResource(R.string.screen_mark_calculator)
+                                CalcStation.TREE -> stringResource(R.string.screen_mark_tree)
+                                CalcStation.YARD -> null
+                            }
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                FittingTitle(
+                                    text = title,
+                                    color = palette.titleAccent,
+                                    maxSize = metrics.titleSize,
+                                    underline = mark
+                                )
+                                if (station == CalcStation.YARD) {
+                                    Text(
+                                        text = stringResource(R.string.screen_yard),
+                                        color = palette.titleAccent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = 12.sp,
+                                            lineHeight = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            textDecoration = TextDecoration.Underline
+                                        )
+                                    )
+                                }
+                            }
                         },
                         actions = {
                             IconButton(onClick = { menuOpen = true }) {
@@ -156,7 +183,13 @@ fun TreeCalcApp(
                         .padding(inner)
                         .background(pastelScreenBrush(palette))
                 ) {
-                    PageIndicator(selectedIndex = if (onCalculator) 0 else 1)
+                    PageIndicator(
+                        selectedIndex = when (station) {
+                            CalcStation.CALCULATOR -> 0
+                            CalcStation.YARD -> 1
+                            CalcStation.TREE -> 2
+                        }
+                    )
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier
@@ -164,19 +197,37 @@ fun TreeCalcApp(
                             .weight(1f),
                         beyondViewportPageCount = 1
                     ) { page ->
-                        if (page % 2 == 0) {
-                            CalculatorScreen(
+                        when (calcStation(page)) {
+                            CalcStation.CALCULATOR -> CalculatorScreen(
                                 state = state,
                                 onKey = { key -> calculatorViewModel.press(key) },
                                 onBase = { base -> calculatorViewModel.setBase(base) }
                             )
-                        } else {
-                            ExpressionTreeScreen(state = state)
+                            CalcStation.YARD -> YardScreen(state = state)
+                            CalcStation.TREE -> ExpressionTreeScreen(state = state)
                         }
                     }
                 }
             }
         }
+    }
+}
+
+internal fun titleWithUnderline(text: String, phrase: String?): AnnotatedString {
+    if (phrase.isNullOrEmpty()) {
+        return AnnotatedString(text)
+    }
+    val start = text.indexOf(phrase)
+    if (start < 0) {
+        return AnnotatedString(text)
+    }
+    return buildAnnotatedString {
+        append(text)
+        addStyle(
+            SpanStyle(textDecoration = TextDecoration.Underline),
+            start,
+            start + phrase.length
+        )
     }
 }
 
@@ -186,6 +237,7 @@ internal fun FittingTitle(
     color: Color,
     maxSize: TextUnit,
     modifier: Modifier = Modifier,
+    underline: String? = null,
     onOverflow: (Boolean) -> Unit = {}
 ) {
     val base = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
@@ -210,7 +262,7 @@ internal fun FittingTitle(
             }
         }
         Text(
-            text = text,
+            text = titleWithUnderline(text, underline),
             color = color,
             maxLines = 1,
             softWrap = false,
@@ -222,27 +274,29 @@ internal fun FittingTitle(
 }
 
 @Composable
-private fun PageIndicator(selectedIndex: Int) {
+internal fun PageIndicator(selectedIndex: Int) {
     val palette = LocalTreeCalcPalette.current
     val calculatorDesc = stringResource(R.string.cd_page_calculator)
+    val yardDesc = stringResource(R.string.cd_page_yard)
     val treeDesc = stringResource(R.string.cd_page_tree)
+    val description = when (selectedIndex) {
+        0 -> calculatorDesc
+        1 -> yardDesc
+        else -> treeDesc
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 2.dp)
-            .semantics {
-                contentDescription = if (selectedIndex == 0) {
-                    calculatorDesc
-                } else {
-                    treeDesc
-                }
-            },
+            .semantics { contentDescription = description },
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         PageDot(selected = selectedIndex == 0, fill = MaterialTheme.colorScheme.onBackground, idle = palette.displayBorder)
         Box(modifier = Modifier.size(8.dp))
         PageDot(selected = selectedIndex == 1, fill = MaterialTheme.colorScheme.onBackground, idle = palette.displayBorder)
+        Box(modifier = Modifier.size(8.dp))
+        PageDot(selected = selectedIndex == 2, fill = MaterialTheme.colorScheme.onBackground, idle = palette.displayBorder)
     }
 }
 

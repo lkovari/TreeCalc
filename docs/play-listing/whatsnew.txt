@@ -1,9 +1,9 @@
 TreeCalc — Play Console “What’s new”
 
-EN (492 characters)
+EN (494 characters)
 
-The tree screen plays an evaluation back. The full formula sits above postfix, in small type, and highlights the step in progress. Step by step turns Play into Next: one operation, then it stops. Stop clears the highlight. With the switch off, Play walks every step and Pause holds. Operations lists each step. Tap a row or a postfix chip to jump; the tree highlights that branch. Help explains playback and how infix becomes postfix. About notes this is one way a calculator can work inside.
+After equals, swipe right. Infix to Postfix plays the shunting-yard: Incoming, Operator stack, and Output. One step is one algorithm move. Play and Step by step match the tree. Precedence numbers show only while two operators are compared, and when the incoming operator lands. Parentheses never reach the output. Swipe right again for the tree. Left goes back. The formula shows the step's short result, and waiting values stack beside the tree. Sine then square is now the square of the sine.
 
-HU (486 characters)
+HU (490 characters)
 
-A fa képernyő végigjátssza a kiértékelést. A teljes képlet a postfix felett, kis betűkkel látszik, és kiemeli az éppen futó lépést. A Lépésenként a Lejátszást Következőre váltja: egy művelet, aztán megáll. A Megállítás törli a kiemelést. Kikapcsolva a Lejátszás végigmegy, a Szünet megtartja a lépést. A Műveletsor minden lépést kiír. Koppintásra oda ugrik, a fa kiemeli az ágat. A Súgó leírja a lejátszást és az infixből postfix átalakítást. A Névjegy: ez egy lehetséges belső működés.
+Az = után húzz jobbra. Az Infixből postfix játssza a rendezőpályaudvart: Bejövő, Operátorverem és Kimenet. Egy lépés egy algoritmusművelet. A Lejátszás és a Lépésenként úgy működik, mint a fán. A precedenciaszám csak összehasonlításkor látszik, és amikor az érkező operátor a veremre kerül. A zárójel nem kerül a kimenetre. Még egy jobbra a fa. Balra vissza. A képlet a lépés rövid eredményét mutatja, a várakozó értékek a fa mellett állnak. A szinusz utáni négyzet most a szinusz négyzete.

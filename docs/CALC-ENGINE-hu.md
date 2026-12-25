@@ -204,6 +204,8 @@ Az `InfixToPostfix.convert(infix)` két dequet használ:
 
 Zárójel soha nem kerül a kimenetre. A számok azonnal a kimenetre mennek. Az operátorok a vermen várnak, amíg az operandusaik készen nincsenek.
 
+Az `InfixToPostfix.steps(infix)` ugyanaz a séta, algoritmusműveletenként egy beat: szám a kimenetre, precedencia-összehasonlítás, veremre tétel, kiírás, zárójelfal, vagy a végén egy operátor leeresztése. A `convert` annak a sétának a tokenlistája. Az alakítás képernyő ezeket a beat-eket játssza le. Az összehasonlítás és az utána következő veremre tétel külön beat, a precedenciaszám csak ezeken látszik.
+
 ### Algoritmus
 
 Minden infix tokenre, balról jobbra:
@@ -223,6 +225,7 @@ Legyen `incoming` az új operátor, `stackTop` a verem tetején lévő.
 | --- | --- |
 | Bal (szinte minden operátor) | `stackTop.precedence >= incoming.precedence` |
 | Jobb (`^` és `neg`) | `stackTop.precedence > incoming.precedence` |
+| Utólagos unáris a másik utólagos unárison | a várakozó kiíródik, akkor is, ha a precedenciája kisebb |
 
 A vermen lévő bal zárójelet a `shouldPop` soha nem veszi le; csak `)`-re vagy végső egyensúlyhibára kerül le.
 
@@ -236,9 +239,9 @@ A nagyobb szám szorosabban köt. Ezek az `OperatorKind` értékei.
 
 | Precedencia | Operátorok | Arítás | Asszociativitás |
 | ---: | --- | --- | --- |
+| 100 | `√` `1/` `²` `³` `!` | unáris | bal |
 | 99 | `^` | bináris | jobb |
 | 99 | `neg` | unáris | jobb |
-| 99 | `√` `1/` `²` `³` `!` | unáris | bal |
 | 14 | `not` | unáris | bal |
 | 12 | `×` `÷` `mod` `lsh` | bináris | bal |
 | 12 | `sin` `cos` `tan` `ln` `log` `exp` | unáris | bal |
@@ -249,7 +252,9 @@ A nagyobb szám szorosabban köt. Ezek az `OperatorKind` értékei.
 
 Tehát `1 or 2 and 3` postfixe `1, 2, 3, and, or`, értéke `1 or (2 and 3)`.
 
-A `√` `1/` `²` `³` `!` a `^`-gel osztozik a 99-es precedencián. Mivel balasszociatívak és az operandus után állnak, a `9 √` egyszerűen `9, √`. A láncolt `5 ² 1/` a korábbi unárist leveszi, mielőtt a következőt feltenné: postfix `5, ², 1/`.
+A `√` `1/` `²` `³` `!` precedenciája 100, ezért szorosabban kötnek, mint a `^` és a `neg`. A `2^3!` postfixe `2, 3, !, ^` = `2^(3!) = 64`. A `-5²` postfixe `5, ², −` = `-(5²) = −25`. Egymás között balra kötnek: a `5 ² 1/` postfixe `5, ², 1/`.
+
+Ha a vermen már utólagos unáris áll (`not`, `√`, `1/`, `sin`, `cos`, `tan`, `ln`, `log`, `exp`, `²`, `³`, `!`), az új utólagos unáris akkor is kiírja, ha a várakozó precedenciája kisebb. A `90 sin ²` postfixe `90, sin, ²` = `(sin 90)²`.
 
 A `sin` `cos` `tan` `ln` `log` `exp` a `×`-szel osztozik a 12-es precedencián, ezért a megelőző szorzást vagy osztást becsomagolják: `π ÷ 2 sin` postfixe `π, 2, ÷, sin` = `sin(π/2)`. A `2 × (3 sin)` zárójelet igényel.
 
@@ -400,7 +405,7 @@ A `UnaryNode` / `BinaryNode` az `Operations.executeUnary` / `executeBinary` füg
 | `+` `−` `×` | szokásos számtan | |
 | `÷` | `left / right` | `right == 0` és `left == 0` → `UNDEFINED`; egyéb `right == 0` → `DIVISION_BY_ZERO` |
 | `mod` | `left % right` (IEEE maradék) | `right == 0` → `DIVISION_BY_ZERO` |
-| `^` | `Math.pow(left, right)` | NaN vagy ∞ → `DOMAIN` (pl. `(-1)^0.5`) |
+| `^` | `Math.pow(left, right)` | NaN, ∞, `0^0` vagy alulcsordulás nullára → `DOMAIN` (pl. `(-1)^0.5`) |
 | `and` `or` `xor` | 32 bites bitművelet | mindkét operandus egész kell, és `[Int.MIN_VALUE, Int.MAX_VALUE]` között |
 | `lsh` | `left << right` 32 bites intként | a `right` `0…31` között kell legyen; különben `DOMAIN` |
 
@@ -414,10 +419,10 @@ Unáris fajta `executeBinary`-ben (vagy fordítva) → `MALFORMED_EXPRESSION`.
 | `not` | 32 bites bitenkénti komplementer (`0` → `-1`) | 32 bites egész kell |
 | `√` | `sqrt` | `x < 0` → `DOMAIN` |
 | `1/` | `1 / x` | `x == 0` → `DIVISION_BY_ZERO` |
-| `sin` `cos` `tan` | alapból fok; radián, ha az `angleMode` `RADIANS` (`executeUnary(..., angleMode)`) | `tan` NaN/∞ → `DOMAIN` |
+| `sin` `cos` `tan` | alapból fok; radián, ha az `angleMode` `RADIANS`. Az egész fok 360-ra redukálódik, a 0/30/45/60/90 család zárt értéket kap. Radiánban a `π` racionális többszöröse, ha egész fokra esik, ugyanezt a táblát használja | `tan(90° + 180k)` → `DOMAIN` |
 | `ln` | természetes logaritmus | `x ≤ 0` → `DOMAIN` |
 | `log` | 10-es alapú logaritmus | `x ≤ 0` → `DOMAIN` |
-| `exp` | `e^x` | túlcsordulás → `DOMAIN` |
+| `exp` | `e^x` | túlcsordulás vagy alulcsordulás nullára → `DOMAIN` |
 | `²` `³` | `x*x`, `x*x*x` | |
 | `!` | faktoriális | lásd alább |
 
@@ -429,7 +434,7 @@ Faktoriális:
 
 ### Egészszám-teszt
 
-`NumberFormatter.isWhole`: `|x − rint(x)| < 1e-9`. A bitenkénti átalakítás ezután `Math.rint` és `toInt()`. 32 bites tartományon kívül → `DOMAIN`. Nem egész → `BITWISE_NON_INTEGER`.
+A faktoriális és a bitműveletek csak pontos `Double` egészet fogadnak el: `x == rint(x)`. 32 bites tartományon kívül → `DOMAIN`. Nem egész → `BITWISE_NON_INTEGER`, a faktoriálisnál `INVALID_FACTORIAL`. A kijelzés `NumberFormatter.isWhole` tűrése továbbra is `|x − rint(x)| < 1e-9`.
 
 ## Memória (`MC`, `MR`, `M+`, `M−`)
 
@@ -550,7 +555,7 @@ Formázás:
 - NaN vagy végtelen → `DOMAIN`.
 - Tízes egész (a `Long` tartományán belül) tizedespont nélkül.
 - A pontos tört zárójelben mutatja a szakaszt (`0.(3)`, `0.1(6)`, `1.(3)`). A 12 jegynél hosszabb szakasz 12 jegyre kerekítve, zárójel nélkül jelenik meg.
-- Az egész érték minden számrendszerben a saját radikszában jelenik meg. A nem egész közelítő érték legfeljebb 12 tizedesjegyet használ. A nagyon nagy nagyságrend tudományos alakot kap.
+- Az egész érték minden számrendszerben a saját radikszában jelenik meg, a `Long` tartományán belül akkor is, ha a nagysága eléri a `10^15`-öt. A nem egész közelítő érték legfeljebb 12 tizedesjegyet használ. Tízesben a nagyon nagy vagy nagyon kis nagyságrend `e` kitevőt kap. Más számrendszerben a kitevő jele `p`, például a hexadecimális `1.8p3` = `1.8 × 16³`, hogy az `A`–`F` jegy ne legyen kitevő.
 - A `-0` → `0`.
 
 ## Hibák
@@ -605,7 +610,7 @@ A Play Áruház listázás (angol és magyar) külön van: [`docs/play-listing/S
 | `AngleMode` | `DEGREES` (alapértelmezés) vagy `RADIANS`. |
 | `Token` | Infix/postfix token. |
 | `OperatorKind` | Szimbólum, fa-címke, precedencia, arítás, asszociativitás. |
-| `InfixToPostfix` | Shunting-yard. |
+| `InfixToPostfix` | Shunting-yard. A `convert` a postfixet adja, a `steps` algoritmusműveletenként egy beatet. |
 | `ExpressionTreeBuilder` | Postfix → fa a kiértékelő vermen. |
 | `ExpressionNode` | `ValueNode`, `UnaryNode`, `BinaryNode`; `evaluate(angleMode)` és `displayLabel(base, angleMode)`. |
 | `Operations` | Szám- és bitműveletek (`executeUnary` az `angleMode`-ot kapja). |

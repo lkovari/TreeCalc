@@ -3,6 +3,7 @@ package com.lkovari.mobile.apps.treecalc.viewmodel
 import com.lkovari.mobile.apps.treecalc.engine.CalculatorKey
 import com.lkovari.mobile.apps.treecalc.engine.ErrorKind
 import com.lkovari.mobile.apps.treecalc.engine.NumericBase
+import com.lkovari.mobile.apps.treecalc.engine.Token
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -42,6 +43,7 @@ class CalculatorViewModelTest {
         assertNotNull(state.tree)
         assertTrue(state.afterEquals)
         assertNull(state.errorKind)
+        assertEquals(listOf("9", "+", "7", "×", "6"), state.infixTokens.map(::tokenSymbol))
     }
 
     @Test
@@ -66,6 +68,7 @@ class CalculatorViewModelTest {
         viewModel.press(CalculatorKey.EQUALS)
         assertEquals(ErrorKind.DIVISION_BY_ZERO, viewModel.state.value.errorKind)
         assertNull(viewModel.state.value.tree)
+        assertEquals(emptyList<Token>(), viewModel.state.value.infixTokens)
     }
 
     @Test
@@ -76,5 +79,14 @@ class CalculatorViewModelTest {
         assertTrue(viewModel.state.value.memorySet)
         viewModel.press(CalculatorKey.MEMORY_CLEAR)
         assertFalse(viewModel.state.value.memorySet)
+    }
+
+    private fun tokenSymbol(token: Token): String {
+        return when (token) {
+            is Token.NumberLiteral -> token.raw
+            is Token.OperatorToken -> token.kind.displaySymbol
+            is Token.LeftParen -> "("
+            is Token.RightParen -> ")"
+        }
     }
 }

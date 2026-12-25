@@ -4,6 +4,9 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.pow
 
 object NumberFormatter {
     private const val PI_SYMBOL = "π"
@@ -27,6 +30,20 @@ object NumberFormatter {
                 trimmed.toDouble()
             } catch (exception: NumberFormatException) {
                 throw CalculatorException(ErrorKind.MALFORMED_EXPRESSION)
+            }
+        }
+        if (base != NumericBase.DECIMAL) {
+            val marker = indexOfExponent(trimmed)
+            if (marker > 0) {
+                val mantissa = approximateLiteral(trimmed.substring(0, marker), base.radix)
+                    ?: throw CalculatorException(ErrorKind.MALFORMED_EXPRESSION)
+                val exponent = trimmed.substring(marker + 1).toIntOrNull()
+                    ?: throw CalculatorException(ErrorKind.MALFORMED_EXPRESSION)
+                val scaled = mantissa * base.radix.toDouble().pow(exponent.toDouble())
+                if (!scaled.isFinite()) {
+                    throw CalculatorException(ErrorKind.MALFORMED_EXPRESSION)
+                }
+                return scaled
             }
         }
         val approximate = approximateLiteral(trimmed, base.radix)
@@ -57,10 +74,14 @@ object NumberFormatter {
             }
             return text
         }
-        if (magnitude >= SCIENTIFIC_UPPER || (magnitude > 0.0 && magnitude < SCIENTIFIC_LOWER)) {
-            return scientific(value)
+        val exact = exactLong(value)
+        if (exact != null) {
+            return exact.toString(base.radix).uppercase()
         }
-        if (isWhole(value) && magnitude <= Long.MAX_VALUE.toDouble()) {
+        if (magnitude >= SCIENTIFIC_UPPER || (magnitude > 0.0 && magnitude < SCIENTIFIC_LOWER)) {
+            return scientific(value, base.radix)
+        }
+        if (isWhole(value) && magnitude < Long.MAX_VALUE.toDouble()) {
             return Math.rint(value).toLong().toString(base.radix).uppercase()
         }
         return approximate(value, base.radix)
@@ -85,17 +106,55 @@ object NumberFormatter {
     }
 
     private fun scientific(value: Double): String {
-        val text = String.format(Locale.US, "%.11e", value).lowercase(Locale.US)
-        val parts = text.split('e')
-        if (parts.size != 2) {
-            return text
+        return scientific(value, 10)
+    }
+
+    private fun scientific(value: Double, radix: Int): String {
+        if (radix == 10) {
+            val text = String.format(Locale.US, "%.11e", value).lowercase(Locale.US)
+            val parts = text.split('e')
+            if (parts.size != 2) {
+                return text
+            }
+            val exponent = parts[1].toIntOrNull() ?: return text
+            var mantissa = parts[0]
+            if (mantissa.contains('.')) {
+                mantissa = mantissa.trimEnd('0').trimEnd('.')
+            }
+            return mantissa + "e" + exponent
         }
-        val exponent = parts[1].toIntOrNull() ?: return text
-        var mantissa = parts[0]
-        if (mantissa.contains('.')) {
-            mantissa = mantissa.trimEnd('0').trimEnd('.')
+        val negative = value < 0.0
+        val magnitude = abs(value)
+        var exponent = floor(ln(magnitude) / ln(radix.toDouble())).toInt()
+        var mantissa = magnitude / radix.toDouble().pow(exponent.toDouble())
+        if (mantissa >= radix) {
+            mantissa /= radix
+            exponent += 1
+        } else if (mantissa > 0.0 && mantissa < 1.0) {
+            mantissa *= radix
+            exponent -= 1
         }
-        return mantissa + "e" + exponent
+        val body = approximate(if (negative) -mantissa else mantissa, radix)
+        return body + "p" + exponent
+    }
+
+    private fun exactLong(value: Double): Long? {
+        if (!value.isFinite() || abs(value) >= Long.MAX_VALUE.toDouble()) {
+            return null
+        }
+        val rounded = Math.rint(value)
+        if (value != rounded) {
+            return null
+        }
+        return rounded.toLong()
+    }
+
+    private fun indexOfExponent(text: String): Int {
+        val lower = text.indexOf('p')
+        if (lower >= 0) {
+            return lower
+        }
+        return text.indexOf('P')
     }
 
     private fun approximateLiteral(text: String, radix: Int): Double? {

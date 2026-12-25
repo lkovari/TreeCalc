@@ -3,9 +3,12 @@ package com.lkovari.mobile.apps.treecalc.engine
 import java.math.BigInteger
 
 sealed class ExpressionNode {
-    abstract fun evaluate(angleMode: AngleMode): Double
+    abstract fun evaluate(angleMode: AngleMode, base: NumericBase): Double
+    fun evaluate(angleMode: AngleMode): Double {
+        return evaluate(angleMode, NumericBase.DECIMAL)
+    }
     fun evaluate(): Double {
-        return evaluate(AngleMode.DEGREES)
+        return evaluate(AngleMode.DEGREES, NumericBase.DECIMAL)
     }
     abstract fun childCount(): Int
     abstract fun childAt(index: Int): ExpressionNode?
@@ -13,6 +16,14 @@ sealed class ExpressionNode {
     abstract fun displayLabel(base: NumericBase, angleMode: AngleMode): String
     fun displayLabel(base: NumericBase): String {
         return displayLabel(base, AngleMode.DEGREES)
+    }
+
+    fun valueText(base: NumericBase, angleMode: AngleMode): String {
+        return when (this) {
+            is ValueNode -> raw
+            is UnaryNode -> presented(base, angleMode)
+            is BinaryNode -> presented(base, angleMode)
+        }
     }
 
     fun postOrderNodes(): List<ExpressionNode> {
@@ -34,7 +45,7 @@ sealed class ExpressionNode {
             return null
         }
         val exponent = rightValue.num.toInt()
-        if (exponent < 0 || exponent > 8192) {
+        if (exponent <= 0 || exponent > 8192) {
             return null
         }
         val magnitude = leftValue.num.abs().pow(exponent)
@@ -42,11 +53,19 @@ sealed class ExpressionNode {
         return DecimalDisplay.scientificInteger(magnitude, base.radix, negative)
     }
 
-    fun exactFraction(base: NumericBase): Fraction? {
+    fun exactFraction(base: NumericBase, angleMode: AngleMode = AngleMode.DEGREES): Fraction? {
         return when (this) {
             is ValueNode -> Fraction.fromLiteral(raw, base.radix)
             is UnaryNode -> {
-                val value = operand.exactFraction(base) ?: return null
+                if (
+                    operator == OperatorKind.SIN ||
+                    operator == OperatorKind.COS ||
+                    operator == OperatorKind.TAN
+                ) {
+                    val degrees = integerDegrees(operand, base, angleMode) ?: return null
+                    return Operations.rationalTrig(degrees, operator)
+                }
+                val value = operand.exactFraction(base, angleMode) ?: return null
                 when (operator) {
                     OperatorKind.NEG -> value.negated()
                     OperatorKind.REC -> Fraction.reduced(BigInteger.ONE, BigInteger.ONE)?.divided(value)
@@ -56,8 +75,8 @@ sealed class ExpressionNode {
                 }
             }
             is BinaryNode -> {
-                val leftValue = left.exactFraction(base) ?: return null
-                val rightValue = right.exactFraction(base) ?: return null
+                val leftValue = left.exactFraction(base, angleMode) ?: return null
+                val rightValue = right.exactFraction(base, angleMode) ?: return null
                 when (operator) {
                     OperatorKind.ADD -> leftValue.added(rightValue)
                     OperatorKind.SUB -> leftValue.subtracted(rightValue)
@@ -120,7 +139,7 @@ data class ValueNode(
     val value: Double,
     val raw: String
 ) : ExpressionNode() {
-    override fun evaluate(angleMode: AngleMode): Double {
+    override fun evaluate(angleMode: AngleMode, base: NumericBase): Double {
         return value
     }
 
@@ -145,8 +164,18 @@ data class UnaryNode(
     val operator: OperatorKind,
     val operand: ExpressionNode
 ) : ExpressionNode() {
-    override fun evaluate(angleMode: AngleMode): Double {
-        return Operations.executeUnary(operand.evaluate(angleMode), operator, angleMode)
+    override fun evaluate(angleMode: AngleMode, base: NumericBase): Double {
+        if (
+            operator == OperatorKind.SIN ||
+            operator == OperatorKind.COS ||
+            operator == OperatorKind.TAN
+        ) {
+            val degrees = integerDegrees(operand, base, angleMode)
+            if (degrees != null) {
+                return Operations.executeUnary(degrees.toDouble(), operator, AngleMode.DEGREES)
+            }
+        }
+        return Operations.executeUnary(operand.evaluate(angleMode, base), operator, angleMode)
     }
 
     override fun childCount(): Int {
@@ -175,8 +204,12 @@ data class BinaryNode(
     val left: ExpressionNode,
     val right: ExpressionNode
 ) : ExpressionNode() {
-    override fun evaluate(angleMode: AngleMode): Double {
-        return Operations.executeBinary(left.evaluate(angleMode), right.evaluate(angleMode), operator)
+    override fun evaluate(angleMode: AngleMode, base: NumericBase): Double {
+        return Operations.executeBinary(
+            left.evaluate(angleMode, base),
+            right.evaluate(angleMode, base),
+            operator
+        )
     }
 
     override fun childCount(): Int {
@@ -201,9 +234,9 @@ data class BinaryNode(
 }
 
 private fun ExpressionNode.presented(base: NumericBase, angleMode: AngleMode): String {
-    val fraction = exactFraction(base)
+    val fraction = exactFraction(base, angleMode)
     val value = try {
-        evaluate(angleMode)
+        evaluate(angleMode, base)
     } catch (exception: CalculatorException) {
         if (fraction != null) {
             fraction.toDouble()
@@ -218,4 +251,68 @@ private fun ExpressionNode.presented(base: NumericBase, angleMode: AngleMode): S
         return approximateIntegerPower(base) ?: "—"
     }
     return DecimalDisplay.present(value, base, fraction)
+}
+
+private fun integerDegrees(node: ExpressionNode, base: NumericBase, angleMode: AngleMode): Int? {
+    val turns = if (angleMode == AngleMode.RADIANS) {
+        val coefficient = piCoefficient(node, base) ?: return null
+        val halfTurn = Fraction.reduced(BigInteger.valueOf(180), BigInteger.ONE) ?: return null
+        coefficient.multiplied(halfTurn) ?: return null
+    } else {
+        node.exactFraction(base, angleMode) ?: return null
+    }
+    if (turns.den != BigInteger.ONE || turns.num.bitLength() > 31) {
+        return null
+    }
+    return turns.num.toInt()
+}
+
+private fun piCoefficient(node: ExpressionNode, base: NumericBase): Fraction? {
+    return when (node) {
+        is ValueNode -> {
+            if (node.raw == NumberFormatter.piSymbol() || node.raw.equals("pi", ignoreCase = true)) {
+                Fraction.reduced(BigInteger.ONE, BigInteger.ONE)
+            } else {
+                val fraction = Fraction.fromLiteral(node.raw, base.radix)
+                if (fraction != null && fraction.num == BigInteger.ZERO) {
+                    Fraction.reduced(BigInteger.ZERO, BigInteger.ONE)
+                } else {
+                    null
+                }
+            }
+        }
+        is UnaryNode -> {
+            val inner = piCoefficient(node.operand, base) ?: return null
+            if (node.operator == OperatorKind.NEG) inner.negated() else null
+        }
+        is BinaryNode -> when (node.operator) {
+            OperatorKind.ADD -> {
+                val left = piCoefficient(node.left, base) ?: return null
+                val right = piCoefficient(node.right, base) ?: return null
+                left.added(right)
+            }
+            OperatorKind.SUB -> {
+                val left = piCoefficient(node.left, base) ?: return null
+                val right = piCoefficient(node.right, base) ?: return null
+                left.subtracted(right)
+            }
+            OperatorKind.MUL -> {
+                val leftPi = piCoefficient(node.left, base)
+                val rightPi = piCoefficient(node.right, base)
+                val leftValue = node.left.exactFraction(base)
+                val rightValue = node.right.exactFraction(base)
+                when {
+                    leftPi != null && rightValue != null -> leftPi.multiplied(rightValue)
+                    rightPi != null && leftValue != null -> rightPi.multiplied(leftValue)
+                    else -> null
+                }
+            }
+            OperatorKind.DIV -> {
+                val left = piCoefficient(node.left, base) ?: return null
+                val right = node.right.exactFraction(base) ?: return null
+                left.divided(right)
+            }
+            else -> null
+        }
+    }
 }
